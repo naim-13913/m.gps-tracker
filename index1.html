@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GPS Viewer</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: Arial, sans-serif;
+            overflow: hidden; /* Prevent scrolling */
+        }
+        #map {
+            height: 100vh; /* Full viewport height */
+            width: 100vw; /* Full viewport width */
+            position: absolute;
+            top: 0;
+            left: 0;
+            z-index: 0;
+        }
+        .overlay {
+            position: absolute;
+            top: 15px;
+            left: 50%;
+            transform: translateX(-50%);
+            background-color: rgba(255, 255, 255, 0.9);
+            padding: 15px 20px;
+            border-radius: 8px;
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+            z-index: 1;
+            text-align: center;
+        }
+        .overlay input[type="text"] {
+            padding: 8px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            margin-right: 10px;
+            width: 150px;
+        }
+        .overlay button {
+            padding: 8px 15px;
+            background-color: #007bff;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        .overlay button:hover {
+            background-color: #0056b3;
+        }
+        #messages {
+            margin-top: 10px;
+            color: #dc3545;
+            font-size: 0.9em;
+        }
+    </style>
+</head>
+<body>
+    <div id="map"></div>
+
+    <div class="overlay">
+        <h2>Track a Device</h2>
+        <input type="text" id="trackIdInput" placeholder="Enter Tracking ID">
+        <button id="startViewingBtn">View Live</button>
+        <div id="messages"></div>
+        <p style="margin-top: 10px;">Last Update: <span id="lastUpdate">N/A</span></p>
+    </div>
+
+    <!-- Firebase SDK -->
+    <script src="https://www.gstatic.com/firebasejs/9.6.10/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.10/firebase-database-compat.js"></script>
+    <script src="../firebase-config.js"></script>
+
+    <!-- Google Maps API (replace YOUR_GOOGLE_MAPS_API_KEY) -->
+    <script async defer
+        src="https://maps.googleapis.com/maps/api/js?key=YOUR_GOOGLE_MAPS_API_KEY&callback=initMap">
+    </script>
+
+    <script>
+        let map;
+        let marker;
+        let currentTrackId = null;
+        let firebaseListener = null; // To store the Firebase listener function
+
+        const trackIdInput = document.getElementById('trackIdInput');
+        const startViewingBtn = document.getElementById('startViewingBtn');
+        const messagesDiv = document.getElementById('messages');
+        const lastUpdateSpan = document.getElementById('lastUpdate');
+
+        // Initialize Firebase
+        const app = firebase.initializeApp(firebaseConfig);
+        const database = firebase.database();
+        const trackersRef = database.ref('trackers');
+
+        // Initialize and add the map
+        function initMap() {
+            map = new google.maps.Map(document.getElementById('map'), {
+                zoom: 15,
+                center: { lat: 0, lng: 0 } // Default center, will be updated
+            });
+            marker = new google.maps.Marker({
+                map: map,
+                position: { lat: 0, lng: 0 },
+                title: 'Live Location'
+            });
+            messagesDiv.textContent = "Map loaded. Enter a Tracking ID to start.";
+        }
+
+        function startTrackingViewer(trackId) {
+            if (!trackId) {
+                messagesDiv.textContent = "Please enter a Tracking ID.";
+                return;
+            }
+
+            // Remove previous listener if exists
+            if (firebaseListener) {
+                trackersRef.child(currentTrackId).off('value', firebaseListener);
+            }
+
+            currentTrackId = trackId;
+            const deviceRef = trackersRef.child(currentTrackId);
+
+            firebaseListener = deviceRef.on('value', (snapshot) => {
+                const data = snapshot.val();
+                if (data) {
+                    const newPosition = { lat: data.lat, lng: data.lng };
+                    marker.setPosition(newPosition);
+                    map.setCenter(newPosition);
+                    lastUpdateSpan.textContent = new Date(data.timestamp).toLocaleString();
+                    messagesDiv.textContent = `Tracking ID: ${currentTrackId}. Last updated: ${lastUpdateSpan.textContent}`;
+                } else {
+                    messagesDiv.textContent = `No data found for Tracking ID: ${currentTrackId}. Waiting for device to connect...`;
+                    marker.setPosition({ lat: 0, lng: 0 }); // Reset marker if no data
+                    lastUpdateSpan.textContent = 'N/A';
+                }
+            }, (error) => {
+                console.error("Firebase listener error:", error);
+                messagesDiv.textContent = 'Error fetching data: ' + error.message;
+            });
+
+            messagesDiv.textContent = `Attempting to track ID: ${currentTrackId}...`;
+        }
+
+        startViewingBtn.addEventListener('click', () => {
+            const trackId = trackIdInput.value.trim();
+            startTrackingViewer(trackId);
+        });
+
+        // Optionally, load from URL parameter for direct sharing
+        window.onload = () => {
+            const urlParams = new URLSearchParams(window.location.search);
+            const idFromUrl = urlParams.get('id');
+            if (idFromUrl) {
+                trackIdInput.value = idFromUrl;
+                startTrackingViewer(idFromUrl);
+            }
+        };
+
+    </script>
+</body>
+</html>
